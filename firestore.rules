@@ -1,0 +1,124 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    
+    // دالة للتحقق من أن المستخدم مسجل الدخول
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+    
+    // دالة للتحقق من أن المستخدم هو المالك
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+    
+    // دالة للتحقق من أن المستخدم أدمن
+    function isAdmin() {
+      return isAuthenticated() && 
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin';
+    }
+    
+    // دالة للتحقق من أن المستخدم موظف
+    function isEmployee() {
+      return isAuthenticated() && 
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'employee';
+    }
+    
+    // دالة للتحقق من أن الحساب نشط
+    function isActive() {
+      return isAuthenticated() &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.active == true;
+    }
+
+    // collection: users
+    match /users/{userId} {
+      // القراءة: الأدمن يقرأ الجميع، الموظف يقرأ نفسه فقط
+      allow read: if isAdmin() || isOwner(userId);
+      
+      // الكتابة: الأدمن فقط يمكنه الكتابة
+      allow create: if isAdmin();
+      allow update: if isAdmin() || 
+        (isOwner(userId) && 
+         // الموظف لا يمكنه تغيير هذه الحقول
+         !request.resource.data.diff(resource.data).affectedKeys().hasAny(['role', 'active', 'hourlyRate']));
+      allow delete: if isAdmin();
+    }
+
+    // collection: pendingUsers - للموظفين الجدد
+    // docId = email lowercase
+    match /pendingUsers/{email} {
+      // القراءة: الأدمن يقرأ الجميع، أو المستخدم الذي يملك نفس الإيميل
+      allow read: if isAdmin() || 
+        (isAuthenticated() && request.auth.token.email == email);
+      
+      // الكتابة: الأدمن فقط
+      allow create: if isAdmin();
+      allow update: if isAdmin();
+      
+      // الحذف: الأدمن أو المستخدم الذي يملك نفس الإيميل (للربط التلقائي)
+      allow delete: if isAdmin() || 
+        (isAuthenticated() && request.auth.token.email == email);
+    }
+
+    // collection: attendance
+    match /attendance/{recordId} {
+      // القراءة: الأدمن يقرأ الجميع، الموظف يقرأ سجلاته فقط
+      allow read: if isAdmin() || 
+        (isEmployee() && resource.data.employeeId == request.auth.uid);
+      
+      // الكتابة (create): الأدمن أو الموظف لسجلاته فقط
+      allow create: if isAdmin() || 
+        (isEmployee() && isActive() && request.resource.data.employeeId == request.auth.uid);
+      
+      // التعديل: الأدمن فقط (للتصحيح)
+      allow update: if isAdmin();
+      
+      allow delete: if isAdmin();
+    }
+
+    // collection: withdrawals
+    match /withdrawals/{withdrawalId} {
+      // القراءة: الأدمن يقرأ الجميع، الموظف يقرأ سحوباته فقط
+      allow read: if isAdmin() || 
+        (isEmployee() && resource.data.employeeId == request.auth.uid);
+      
+      // الكتابة: الأدمن فقط
+      allow create: if isAdmin();
+      allow update: if isAdmin();
+      allow delete: if isAdmin();
+    }
+
+    // collection: leaveRequests - طلبات الإجازات
+    match /leaveRequests/{requestId} {
+      // القراءة: الأدمن يقرأ الجميع، الموظف يقرأ طلباته فقط
+      allow read: if isAdmin() || 
+        (isEmployee() && resource.data.employeeId == request.auth.uid);
+      
+      // الإنشاء: الأدمن أو الموظف لطلباته فقط
+      allow create: if isAdmin() || 
+        (isEmployee() && isActive() && request.resource.data.employeeId == request.auth.uid);
+      
+      // التعديل: الأدمن فقط (للموافقة/الرفض)
+      allow update: if isAdmin();
+      
+      allow delete: if isAdmin();
+    }
+
+    // collection: notifications - الإشعارات
+    match /notifications/{notificationId} {
+      // القراءة: المستلم فقط
+      allow read: if isAuthenticated() && resource.data.userId == request.auth.uid;
+      
+      // الكتابة: الأدمن فقط (لإرسال الإشعارات)
+      allow create: if isAdmin();
+      
+      // التعديل: المستلم فقط (لتحديد كمقروء)
+      allow update: if isAuthenticated() && resource.data.userId == request.auth.uid;
+      
+      allow delete: if isAdmin() || 
+        (isAuthenticated() && resource.data.userId == request.auth.uid);
+    }
+  }
+}
