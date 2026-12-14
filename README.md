@@ -1,6 +1,6 @@
 # Manasra ERP — Attendance & Payroll Management System
 
-A production ERP system built for Manasra company, used daily to manage employee attendance, working hours, and overtime calculations.
+An attendance and payroll system built for Manasra Aloula Galleria to manage employee attendance, working hours, and overtime calculations.
 
 
 🔗 Live Demo: coming soon
